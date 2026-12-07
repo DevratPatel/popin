@@ -10,42 +10,51 @@ struct EventView: View {
     var event = PopinEvent.sample
     var showsBackButton = false
     var onCreate: (() -> Void)? = nil
+    var isAppClip = false
+    var onOpenPassport: (() -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var sheet: EventSheet?
+    @State private var openPassportAfterDismiss = false
 
     var body: some View {
         GeometryReader { geometry in
             let wide = geometry.size.width >= 600 && !dynamicTypeSize.isAccessibilitySize
+            let pinsResponse = !wide && !dynamicTypeSize.isAccessibilitySize
             ScrollView {
                 VStack(alignment: .leading, spacing: wide ? 36 : 24) {
-                    header
                     if wide {
                         HStack(alignment: .top, spacing: 32) {
                             InviteArtwork(design: event.design, game: event.game, portrait: true)
                                 .frame(width: min(460, (geometry.size.width - 80) * 0.48))
+                                .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 28) {
                                 invitation
                                 eventDetails
-                                aboutEvent
                                 responseBar
+                                communitySection
+                                aboutEvent
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .padding(.bottom, 32)
                     } else {
-                        InviteArtwork(design: event.design, game: event.game)
                         invitation
                         eventDetails
+                        if !pinsResponse { responseBar }
+                        communitySection
+                        InviteArtwork(design: event.design, game: event.game)
+                            .accessibilityHidden(true)
                         aboutEvent
                     }
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 12)
+                .padding(.bottom, 20)
                 .frame(maxWidth: wide ? 1100 : 560)
                 .frame(maxWidth: .infinity)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !wide { responseBar.padding(.horizontal, 24).padding(.top, 14).background(PopinTheme.background) }
+                if pinsResponse { responseBar.padding(.horizontal, 24).padding(.top, 10).background(PopinTheme.background) }
             }
         }
         .background(PopinTheme.background.ignoresSafeArea())
@@ -54,6 +63,14 @@ struct EventView: View {
         .toolbar(.visible, for: .navigationBar, .tabBar)
         .toolbar(.hidden, for: .bottomBar)
         .toolbar {
+            if isAppClip {
+                if #available(iOS 26.0, *) {
+                    ToolbarItem(placement: .topBarLeading) { PopinWordmark() }
+                        .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .topBarLeading) { PopinWordmark() }
+                }
+            }
             ToolbarItemGroup(placement: .primaryAction) {
                 if let onCreate {
                     Button("Create event", systemImage: "plus", action: onCreate)
@@ -72,41 +89,55 @@ struct EventView: View {
                 .tint(.white)
             }
         }
-        .sheet(item: $sheet) { destination in
+        .sheet(item: $sheet, onDismiss: {
+            if openPassportAfterDismiss {
+                openPassportAfterDismiss = false
+                onOpenPassport?()
+            }
+        }) { destination in
             switch destination {
             case .rsvp: RSVPView(store: store, event: event)
-            case .stamp: StampSheet(store: store, event: event)
+            case .stamp:
+                StampSheet(store: store, event: event, isAppClip: isAppClip, canOpenPassport: onOpenPassport != nil) {
+                    openPassportAfterDismiss = true
+                }
             case .demo: DemoDetailsView(store: store)
             }
         }
     }
 
     private var aboutEvent: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("The best plays deserve good company.")
-                .font(.headline)
-            Text(event.description)
-                .font(.subheadline)
-                .foregroundStyle(PopinTheme.secondary)
-                .lineSpacing(4)
+        Group {
+            if !event.description.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("About the event").font(.headline).accessibilityAddTraits(.isHeader)
+                    Text(event.description)
+                        .font(.subheadline)
+                        .foregroundStyle(PopinTheme.secondary)
+                        .lineSpacing(4)
+                }
+                .padding(.top, 4)
+            }
         }
-        .padding(.top, 4)
-        .padding(.bottom, 16)
     }
 
-    private var header: some View {
-        HStack {
-            PopinWordmark()
-            Spacer()
-            Text("Sample invite")
-                .font(.caption)
-                .foregroundStyle(PopinTheme.secondary)
+    @ViewBuilder
+    private var communitySection: some View {
+        if let community = event.community {
+            CommunityLinkView(community: community)
+                .padding(.horizontal, 14)
+                .background(PopinTheme.surface, in: RoundedRectangle(cornerRadius: 14))
         }
     }
 
     private var invitation: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(event.title)
+        VStack(alignment: .leading, spacing: 10) {
+            if event.isLocalDraft {
+                Text("Attendee preview")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PopinTheme.secondary)
+            }
+            Text(event.title.replacingOccurrences(of: "\n", with: " "))
                 .font(.system(.largeTitle, design: .rounded, weight: .bold))
                 .tracking(-1)
                 .fixedSize(horizontal: false, vertical: true)
@@ -128,34 +159,38 @@ struct EventView: View {
     }
 
     private var eventDetails: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            detailRow("calendar", title: event.dateLabel, subtitle: "Settle in before the first round")
-            detailRow("mappin", title: event.location, subtitle: "Or join the watch party online")
+        VStack(alignment: .leading, spacing: 12) {
+            detailRow("calendar", label: "When", value: event.dateLabel)
+            detailRow("mappin", label: "Where", value: event.location)
         }
-        .padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
     }
 
-    private func detailRow(_ symbol: String, title: String, subtitle: String) -> some View {
-        HStack(alignment: .top, spacing: 15) {
+    private func detailRow(_ symbol: String, label: String, value: String) -> some View {
+        HStack(alignment: .center, spacing: 12) {
             Image(systemName: symbol)
-                .font(.system(size: 20, weight: .regular))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(PopinTheme.lilac)
-                .frame(width: 26, height: 26)
+                .frame(width: 24)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(PopinTheme.paper)
-                Text(subtitle).font(.caption).foregroundStyle(PopinTheme.secondary)
-            }
+            Text(value)
+                .font(.subheadline)
+                .foregroundStyle(PopinTheme.paper)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label), \(value)")
     }
 
     private var responseBar: some View {
         VStack(spacing: 12) {
             if let rsvp = store.rsvp(for: event) {
-                HStack {
-                    Label(store.stamp(for: event) == nil ? "You’re going" : "Memory collected", systemImage: "checkmark.circle.fill")
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                    : AnyLayout(HStackLayout(spacing: 8))
+                layout {
+                    Label(store.stamp(for: event) == nil ? "RSVP confirmed" : "Stamp collected", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(PopinTheme.lilac)
-                    Spacer()
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                     Text(rsvp.rawValue).foregroundStyle(PopinTheme.secondary)
                 }
                 .font(.subheadline.weight(.medium))
@@ -165,21 +200,46 @@ struct EventView: View {
                 else { sheet = .stamp }
             } label: {
                 HStack(spacing: 10) {
-                    Text(store.rsvp(for: event) == nil ? "I’m in" : store.stamp(for: event) == nil ? "Try demo check-in" : "View your stamp")
-                    Image(systemName: store.rsvp(for: event) == nil ? "arrow.up.right" : store.stamp(for: event) == nil ? "qrcode.viewfinder" : "sparkles")
+                    Text(responseTitle)
+                    Image(systemName: responseSymbol)
+                        .accessibilityHidden(true)
                 }
             }
             .buttonStyle(PopinButtonStyle())
-            if store.rsvp(for: event) == nil {
-                Text("Sample invite · RSVP stays on this device")
-                    .font(.caption2)
-                    .foregroundStyle(PopinTheme.secondary)
-            }
         }
         .padding(.bottom, 12)
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
         .background(PopinTheme.background)
+    }
+
+    private var responseTitle: String {
+        if store.stamp(for: event) != nil { return "View stamp" }
+        return store.rsvp(for: event) == nil ? "RSVP" : "Try demo check-in"
+    }
+
+    private var responseSymbol: String {
+        if store.stamp(for: event) != nil { return "sparkles" }
+        switch store.rsvp(for: event) {
+        case nil: return "arrow.right"
+        case .online: return "link"
+        case .inPerson: return "qrcode.viewfinder"
+        }
+    }
+}
+
+struct CommunityLinkView: View {
+    let community: EventCommunity
+
+    var body: some View {
+        Link(destination: community.url) {
+            Label("Open \(community.name)", systemImage: "arrow.up.right")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(PopinTheme.lilac)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .accessibilityHint("Opens the community website or app")
     }
 }
 
@@ -187,12 +247,12 @@ private struct RSVPView: View {
     let store: DemoStore
     let event: PopinEvent
     @Environment(\.dismiss) private var dismiss
-    @State private var participation: Participation
+    @State private var participation: Participation?
 
     init(store: DemoStore, event: PopinEvent) {
         self.store = store
         self.event = event
-        _participation = State(initialValue: store.rsvp(for: event) ?? .inPerson)
+        _participation = State(initialValue: store.rsvp(for: event))
     }
 
     var body: some View {
@@ -200,21 +260,24 @@ private struct RSVPView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("See you there.")
-                            .font(.system(.largeTitle, design: .rounded, weight: .bold))
                         Text("How are you joining?")
+                            .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                            .accessibilityAddTraits(.isHeader)
+                        Text(event.title.replacingOccurrences(of: "\n", with: " "))
                             .foregroundStyle(PopinTheme.secondary)
                     }
                     VStack(spacing: 12) {
-                        option(.inPerson, symbol: "mappin.and.ellipse", detail: "Meet the crowd at the lounge")
-                        option(.online, symbol: "play.rectangle", detail: "Catch the match from anywhere")
+                        option(.inPerson, symbol: "mappin.and.ellipse", detail: event.location)
+                        option(.online, symbol: "play.rectangle", detail: "Join from anywhere")
                     }
-                    Button(store.rsvp(for: event) == nil ? "Count me in" : "Save my RSVP") {
+                    Button(store.rsvp(for: event) == nil ? "Confirm RSVP" : "Save RSVP") {
+                        guard let participation else { return }
                         store.reserve(participation, for: event)
                         dismiss()
                     }
                     .buttonStyle(PopinButtonStyle())
-                    Text("This is a sample event. Your RSVP is saved only on this device.")
+                    .disabled(participation == nil)
+                    Text("This demo RSVP is saved on this device.")
                         .font(.footnote)
                         .foregroundStyle(PopinTheme.secondary)
                 }
@@ -228,14 +291,14 @@ private struct RSVPView: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackground(PopinTheme.background)
     }
 
     private func option(_ value: Participation, symbol: String, detail: String) -> some View {
         Button { participation = value } label: {
-            HStack(spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
                 Image(systemName: symbol)
                     .font(.title3)
                     .frame(width: 28)
@@ -263,37 +326,47 @@ private struct RSVPView: View {
 private struct StampSheet: View {
     let store: DemoStore
     let event: PopinEvent
+    let isAppClip: Bool
+    let canOpenPassport: Bool
+    let onOpenPassport: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
-                    Text(store.stamp(for: event) == nil ? "Make it a memory." : "A night to keep.")
+                    Text(store.stamp(for: event) == nil ? "Demo check-in" : "Stamp collected")
                         .font(.system(.largeTitle, design: .rounded, weight: .bold))
                         .multilineTextAlignment(.center)
+                        .accessibilityAddTraits(.isHeader)
                     if let stamp = store.stamp(for: event) {
                         StampView(participation: stamp, game: event.game, eventTitle: event.title.replacingOccurrences(of: "\n", with: " "), style: event.stampStyle)
-                        Text("Saved to your passport.")
+                        Text(isAppClip ? "Your demo stamp is saved in this App Clip." : "Saved to your passport.")
                             .foregroundStyle(PopinTheme.secondary)
-                        Button("Keep the memory") { dismiss() }
-                            .buttonStyle(PopinButtonStyle())
-                    } else {
-                        Image(systemName: "qrcode.viewfinder")
+                            .multilineTextAlignment(.center)
+                        Button(canOpenPassport ? "Open passport" : "Done") {
+                            if canOpenPassport { onOpenPassport() }
+                            dismiss()
+                        }
+                        .buttonStyle(PopinButtonStyle())
+                    } else if let participation = store.rsvp(for: event) {
+                        let online = participation == .online
+                        Image(systemName: online ? "link" : "qrcode.viewfinder")
                             .font(.system(size: 72, weight: .light))
                             .foregroundStyle(PopinTheme.lilac)
                             .padding(24)
-                        Text("At a real event, you’ll check in to collect your stamp. For now, try it here.")
+                        Text(online ? "Remote guests would check in through an event link." : "Guests at the venue would scan a check-in QR code.")
                             .foregroundStyle(PopinTheme.secondary)
                             .multilineTextAlignment(.center)
-                        Button("Simulate check-in") { store.simulateCheckIn(for: event) }
+                        Button(online ? "Simulate online check-in" : "Simulate in-person check-in") {
+                            store.simulateCheckIn(for: event)
+                        }
                             .buttonStyle(PopinButtonStyle())
-                        Text("Demo only · No QR code is scanned")
-                            .font(.footnote)
-                            .foregroundStyle(PopinTheme.secondary)
                     }
                 }
                 .padding(24)
+                .frame(maxWidth: 480)
+                .frame(maxWidth: .infinity)
                 .padding(.top, 24)
             }
             .background(PopinTheme.background)
@@ -317,8 +390,7 @@ struct DemoDetailsView: View {
         NavigationStack {
             List {
                 Section {
-                    Text("A little preview of Popin: join a watch party, try check-in, and keep a stamp.")
-                    Text("This event is a sample. RSVPs and stamps stay on this device. No real RSVP is sent, and check-in is simulated.")
+                    Text("RSVPs and stamps stay on this device. Check-in is simulated.")
                 }
                 Section {
                     Button("Reset demo", role: .destructive) { confirmReset = true }
@@ -331,7 +403,7 @@ struct DemoDetailsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
-            .confirmationDialog("Reset all sample RSVPs and collected stamps?", isPresented: $confirmReset, titleVisibility: .visible) {
+            .confirmationDialog("Reset all demo RSVPs and collected stamps?", isPresented: $confirmReset, titleVisibility: .visible) {
                 Button("Reset demo", role: .destructive) { store.reset(); dismiss() }
             }
         }

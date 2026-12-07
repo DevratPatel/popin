@@ -8,6 +8,24 @@ enum Participation: String, CaseIterable, Identifiable, Codable {
     var id: String { rawValue }
 }
 
+struct EventCommunity {
+    let name: String
+    let url: URL
+
+    init?(name: String, link: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let link = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty,
+              let components = URLComponents(string: link),
+              components.scheme?.lowercased() == "https",
+              let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil,
+              let url = components.url else { return nil }
+        self.name = name
+        self.url = url
+    }
+}
+
 struct PopinEvent: Identifiable {
     let id: String
     let title: String
@@ -18,6 +36,8 @@ struct PopinEvent: Identifiable {
     var design = InviteDesign()
     var stampStyle: EventStampStyle = .angular
     var description = "Come hang, catch the match, and make some noise. Your people will be here."
+    var community: EventCommunity? = nil
+    var isLocalDraft = false
 
     static let sample = PopinEvent(
         id: "valorant-watch-party",
@@ -25,7 +45,8 @@ struct PopinEvent: Identifiable {
         game: "VALORANT",
         host: "Popin community",
         dateLabel: "Saturday · 6:00 PM",
-        location: "Campus gaming lounge"
+        location: "Campus gaming lounge",
+        community: EventCommunity(name: "VALORANT Discord", link: "https://discord.com/servers/valorant-679875946597056683")
     )
 
     static let samples: [PopinEvent] = [
@@ -62,12 +83,13 @@ struct CollectedEventStamp: Identifiable {
 }
 
 enum EventStampStyle: String, Codable {
-    case angular, seal, ticket
+    case angular, seal, ticket, pennant
     var aspectRatio: Double {
         switch self {
         case .angular: 0.83
         case .seal: 1
         case .ticket: 1.3
+        case .pennant: 1.15
         }
     }
 }
@@ -117,11 +139,19 @@ final class DemoStore {
     private(set) var inviteDraft: InviteDraft?
     private let defaults: UserDefaults
 
+    var draftEvent: PopinEvent? { inviteDraft?.event }
+
+    func event(withID id: String) -> PopinEvent? {
+        if let draftEvent, draftEvent.id == id { return draftEvent }
+        return events.first { $0.id == id }
+    }
+
     // Preserve the original sample-event API for the Clip and existing clients.
     var rsvp: Participation? { rsvp(for: event) }
     var collectedStamp: Participation? { stamp(for: event) }
     var collectedStamps: [CollectedEventStamp] {
-        events.compactMap { event in
+        let localEvents = events + [draftEvent].compactMap { $0 }
+        return localEvents.compactMap { event in
             stamps[event.id].map { CollectedEventStamp(event: event, participation: $0) }
         }
     }
@@ -228,8 +258,40 @@ struct InviteDraft: Codable, Equatable {
     var startsAt = Date.now.addingTimeInterval(86_400)
     var note = ""
     var design = InviteDesign()
+    // Optional so drafts saved before community links still decode.
+    var communityName: String? = nil
+    var communityLink: String? = nil
+
+    var community: EventCommunity? {
+        EventCommunity(name: communityName ?? "", link: communityLink ?? "")
+    }
+
+    var hasCommunityDetails: Bool {
+        [communityName, communityLink].compactMap { $0 }.contains {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
 
     var isValid: Bool {
-        [title, host, location, game].allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let hasRequiredDetails = [title, host, location, game].allSatisfy {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return hasRequiredDetails && (!hasCommunityDetails || community != nil)
+    }
+
+    var event: PopinEvent {
+        PopinEvent(
+            id: "local-invite-draft",
+            title: title.trimmingCharacters(in: .whitespacesAndNewlines),
+            game: game.trimmingCharacters(in: .whitespacesAndNewlines),
+            host: host.trimmingCharacters(in: .whitespacesAndNewlines),
+            dateLabel: startsAt.formatted(date: .abbreviated, time: .shortened),
+            location: location.trimmingCharacters(in: .whitespacesAndNewlines),
+            design: design,
+            stampStyle: .pennant,
+            description: note.trimmingCharacters(in: .whitespacesAndNewlines),
+            community: community,
+            isLocalDraft: true
+        )
     }
 }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 private enum ComposerStep: String, CaseIterable, Identifiable {
-    case details = "Details", design = "Look & feel"
+    case details = "Details", design = "Design"
     var id: String { rawValue }
 }
 
@@ -33,19 +33,19 @@ struct InviteComposer: View {
                     .pickerStyle(.segmented)
                     .padding(.horizontal, 24)
                     .padding(.vertical, 12)
-                    if wide {
+                    if wide && step == .design {
                         HStack(alignment: .top, spacing: 0) {
                             ScrollView { preview.padding(24) }
                                 .frame(width: geometry.size.width * 0.46)
                             editor(showPreview: false)
                         }
                     } else {
-                        editor(showPreview: true)
+                        editor(showPreview: step == .design)
                     }
                 }
             }
             .background(PopinTheme.background)
-            .navigationTitle("Make it your invite")
+            .navigationTitle(store.inviteDraft == nil ? "Create invite" : "Edit invite")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -58,20 +58,16 @@ struct InviteComposer: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 9) {
                     if step == .details {
-                        Button("Choose the look") { step = .design }
+                        Button("Continue to design") { step = .design }
                             .buttonStyle(PopinButtonStyle())
                     } else {
-                        Button("Save invite draft") {
+                        Button("Save draft") {
                             store.saveInviteDraft(draft)
                             dismiss()
                         }
                         .buttonStyle(PopinButtonStyle())
                         .disabled(!draft.isValid)
-                        .opacity(draft.isValid ? 1 : 0.45)
                     }
-                    Text("Saved on this device · Your invite isn’t published yet")
-                        .font(.caption2)
-                        .foregroundStyle(PopinTheme.secondary)
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 12)
@@ -91,7 +87,7 @@ struct InviteComposer: View {
         Form {
             if showPreview {
                 Section {
-                    preview
+                    compactPreview
                         .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                         .listRowBackground(Color.clear)
                 }
@@ -100,27 +96,78 @@ struct InviteComposer: View {
             else { designFields }
         }
         .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .id(step)
     }
 
     private var detailFields: some View {
         Group {
-            Section("The essentials") {
-                TextField("Event name", text: limited($draft.title, to: 80))
-                TextField("Hosted by", text: limited($draft.host, to: 50))
-                TextField("Game or category", text: limited($draft.game, to: 24))
+            Section("Event details") {
+                labeledField("Event name") {
+                    TextField("Event name", text: limited($draft.title, to: 80), prompt: Text("Friday watch party"))
+                }
+                labeledField("Host") {
+                    TextField("Host", text: limited($draft.host, to: 50), prompt: Text("Club or organizer"))
+                }
+                labeledField("Game or category") {
+                    TextField("Game or category", text: limited($draft.game, to: 24))
+                }
                 DatePicker("When", selection: $draft.startsAt, displayedComponents: [.date, .hourAndMinute])
-                TextField("Venue or meeting place", text: limited($draft.location, to: 80))
+                labeledField("Meeting place") {
+                    TextField("Meeting place", text: limited($draft.location, to: 80), prompt: Text("Venue or online location"))
+                }
             }
             Section {
-                TextField("Give your people a little context…", text: limited($draft.note, to: 280), axis: .vertical)
+                TextField("Guest note", text: limited($draft.note, to: 280), prompt: Text("Anything guests should know?"), axis: .vertical)
                     .lineLimit(3...5)
-            } header: { Text("A note for your guests") }
-            footer: { Text("You set the details. Popin takes care of the composition.") }
+            } header: { Text("Guest note (optional)") }
+            Section {
+                labeledField("Community name") {
+                    TextField("Community name", text: communityField(\.communityName, limit: 60), prompt: Text("Campus Gaming Discord"))
+                }
+                labeledField("Invite link") {
+                    TextField("Invite link", text: communityField(\.communityLink, limit: 2048), prompt: Text("https://…"))
+                        .keyboardType(.URL)
+                        .textContentType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+            } header: {
+                Text("Community (optional)")
+            } footer: {
+                if draft.hasCommunityDetails && draft.community == nil {
+                    Text("Enter a community name and a valid link starting with https://.")
+                } else {
+                    Text("Guests can open this link from the invite and their passport stamp.")
+                }
+            }
         }
+    }
+
+    private func labeledField<Field: View>(_ title: String, @ViewBuilder field: () -> Field) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(PopinTheme.secondary)
+                .accessibilityHidden(true)
+            field().accessibilityLabel(title)
+        }
+        .padding(.vertical, 4)
     }
 
     private var designFields: some View {
         Group {
+            if !draft.isValid {
+                Section {
+                    Button("Review event details") { step = .details }
+                } footer: {
+                    if draft.hasCommunityDetails && draft.community == nil {
+                        Text("Complete the community name and HTTPS link, or clear both fields.")
+                    } else {
+                        Text("Add an event name, host, game or category, and meeting place before saving.")
+                    }
+                }
+            }
             Section("Pick a composition") {
                 ForEach(InviteLayout.allCases) { layout in
                     choice(layout.rawValue, subtitle: layoutDescription(layout), selected: draft.design.layout == layout) { draft.design.layout = layout }
@@ -133,20 +180,26 @@ struct InviteComposer: View {
                 .pickerStyle(.menu)
             }
             Section {
-                HStack(spacing: 14) {
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                    : AnyLayout(HStackLayout(spacing: 12))
+                layout {
                     ForEach(InvitePalette.allCases) { palette in
                         Button { draft.design.palette = palette } label: {
                             VStack(spacing: 8) {
                                 Circle().fill(palette.color)
-                                    .frame(width: 48, height: 48)
+                                    .frame(width: 40, height: 40)
                                     .overlay {
                                         if draft.design.palette == palette {
                                             Image(systemName: "checkmark").font(.headline).foregroundStyle(PopinTheme.background)
                                         }
                                     }
-                                Text(palette.rawValue).font(.caption).foregroundStyle(PopinTheme.paper)
+                                Text(palette.rawValue)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(PopinTheme.paper)
                             }
                             .frame(maxWidth: .infinity, minHeight: 80)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(palette.rawValue)
@@ -155,26 +208,38 @@ struct InviteComposer: View {
                 }
                 .padding(.vertical, 4)
             } header: { Text("Choose a color") }
-            footer: { Text("A few good choices. Every combination is designed to work together.") }
-            if !draft.isValid {
-                Section {
-                    Button("Finish your event details") { step = .details }
-                    Text("Add an event name, host, game or category, and meeting place before saving.")
-                        .font(.footnote).foregroundStyle(PopinTheme.secondary)
-                }
+        }
+    }
+
+    private var compactPreview: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
+        return layout {
+            InviteArtwork(design: draft.design, game: draft.game.isEmpty ? "YOUR EVENT" : draft.game)
+                .frame(width: 128)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Invite preview")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PopinTheme.secondary)
+                    .accessibilityAddTraits(.isHeader)
+                Text(draft.title.isEmpty ? "Your event" : draft.title)
+                    .font(.headline)
+                    .foregroundStyle(PopinTheme.paper)
+                Text(draft.startsAt.formatted(date: .abbreviated, time: .shortened))
+                    .font(.caption)
+                    .foregroundStyle(PopinTheme.secondary)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var preview: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("LIVE PREVIEW").tracking(1.6)
-                Spacer()
-                Text("DRAFT")
-            }
-            .font(.system(.caption2, design: .monospaced, weight: .medium))
-            .foregroundStyle(PopinTheme.secondary)
+            Text("Invite preview")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(PopinTheme.secondary)
+                .accessibilityAddTraits(.isHeader)
             InviteArtwork(design: draft.design, game: draft.game.isEmpty ? "YOUR EVENT" : draft.game)
             Text(draft.title.isEmpty ? "Your next watch party" : draft.title)
                 .font(.system(.title2, design: .rounded, weight: .bold))
@@ -188,6 +253,11 @@ struct InviteComposer: View {
             .foregroundStyle(PopinTheme.secondary)
             if !draft.note.isEmpty {
                 Text(draft.note).font(.subheadline).foregroundStyle(PopinTheme.paper)
+            }
+            if let community = draft.community {
+                Label(community.name, systemImage: "person.2")
+                    .font(.subheadline)
+                    .foregroundStyle(PopinTheme.lilac)
             }
         }
         .frame(maxWidth: 440)
@@ -212,13 +282,20 @@ struct InviteComposer: View {
 
     private func layoutDescription(_ layout: InviteLayout) -> String {
         switch layout {
-        case .bold: "Big type. A little attitude."
-        case .social: "Your people, front and center."
-        case .ticket: "A keepsake before the night begins."
+        case .bold: "Oversized, left-aligned headline"
+        case .social: "Centered headline and pin"
+        case .ticket: "Border and ticket stub"
         }
     }
 
     private func limited(_ binding: Binding<String>, to limit: Int) -> Binding<String> {
         Binding(get: { binding.wrappedValue }, set: { binding.wrappedValue = String($0.prefix(limit)) })
+    }
+
+    private func communityField(_ field: WritableKeyPath<InviteDraft, String?>, limit: Int) -> Binding<String> {
+        Binding(
+            get: { draft[keyPath: field] ?? "" },
+            set: { value in draft[keyPath: field] = value.isEmpty ? nil : String(value.prefix(limit)) }
+        )
     }
 }

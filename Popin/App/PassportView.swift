@@ -16,12 +16,14 @@ private enum PassportSheet: Identifiable {
 
 private enum PassportInk {
     static let primary = Color(red: 45 / 255, green: 66 / 255, blue: 91 / 255)
-    static let secondary = Color(red: 113 / 255, green: 126 / 255, blue: 134 / 255)
+    static let secondary = Color(red: 76 / 255, green: 90 / 255, blue: 99 / 255)
     static let paper = Color(red: 244 / 255, green: 238 / 255, blue: 220 / 255)
 }
 
 struct PassportView: View {
     let store: DemoStore
+    @Binding var requestedPage: Int?
+    let onBrowseInvites: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var leaf = 0
@@ -33,25 +35,37 @@ struct PassportView: View {
     }
 
     var body: some View {
-        GeometryReader { geometry in
-            let spread = geometry.size.width >= 600 && !dynamicTypeSize.isAccessibilitySize
-            PassportPageCurl(leaf: $leaf, spread: spread, reduceMotion: reduceMotion, count: pageCount) { number in
-                page(number: number)
-            }
-            .id(spread)
-            .frame(width: geometry.size.width, height: geometry.size.height)
-            .overlay {
-                if spread {
-                    LinearGradient(colors: [.clear, .black.opacity(0.13), .white.opacity(0.2), .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: 22, height: geometry.size.height)
-                        .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
-                        .allowsHitTesting(false)
+        GeometryReader { safeArea in
+            GeometryReader { geometry in
+                let spread = geometry.size.width >= 600 && !dynamicTypeSize.isAccessibilitySize
+                PassportPageCurl(leaf: $leaf, spread: spread, reduceMotion: reduceMotion, count: pageCount) { number in
+                    page(
+                        number: number,
+                        spread: spread,
+                        bottomClearance: max(44, safeArea.safeAreaInsets.bottom),
+                        trailingInset: safeArea.safeAreaInsets.trailing
+                    )
                 }
+                .id(spread)
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .overlay {
+                    if spread {
+                        LinearGradient(colors: [.clear, .black.opacity(0.13), .white.opacity(0.2), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: 22, height: geometry.size.height)
+                            .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .overlay { edgeControls(spread: spread) }
             }
-            .overlay { edgeControls(spread: spread) }
+            .ignoresSafeArea(.container)
         }
-        .ignoresSafeArea(.container)
         .onChange(of: pageCount) { _, count in leaf = min(leaf, count - 1) }
+        .onChange(of: requestedPage, initial: true) { _, page in
+            guard let page else { return }
+            leaf = min(page, pageCount - 1)
+            requestedPage = nil
+        }
         .background(PassportInk.paper.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar, .tabBar)
@@ -66,17 +80,18 @@ struct PassportView: View {
                     }
                     Button("About this demo", systemImage: "info.circle") { sheet = .options }
                 } label: {
-                    Image(systemName: "ellipsis")
+                    Image(systemName: "ellipsis").foregroundStyle(.white)
                 }
                 .accessibilityLabel("Passport options")
-                .tint(.white)
+                .buttonStyle(.borderedProminent)
+                .tint(PassportInk.primary)
             }
         }
         .sheet(item: $sheet) { destination in
             switch destination {
-            case .options: DemoDetailsView(store: store)
-            case .stamp(let stamp): PassportStampDetail(event: stamp.event, participation: stamp.participation, isPreview: false)
-            case .preview(let event): PassportStampDetail(event: event, participation: .inPerson, isPreview: true)
+            case .options: DemoDetailsView(store: store).preferredColorScheme(.dark)
+            case .stamp(let stamp): PassportStampDetail(event: stamp.event, participation: stamp.participation, isPreview: false).preferredColorScheme(.dark)
+            case .preview(let event): PassportStampDetail(event: event, participation: .inPerson, isPreview: true).preferredColorScheme(.dark)
             }
         }
     }
@@ -93,12 +108,24 @@ struct PassportView: View {
 
     private func edgeControls(spread: Bool) -> some View {
         HStack(spacing: 0) {
-            turnButton(forward: false, spread: spread).frame(width: 32)
+            if canTurn(forward: false, spread: spread) {
+                turnButton(forward: false, spread: spread).frame(width: 32)
+            }
             Spacer(minLength: 0)
-            turnButton(forward: true, spread: spread).frame(width: 32)
+            if canTurn(forward: true, spread: spread) {
+                turnButton(forward: true, spread: spread).frame(width: 32)
+            }
         }
-        .overlay(alignment: .bottomLeading) { turnButton(forward: false, spread: spread).frame(width: 72, height: 72) }
-        .overlay(alignment: .bottomTrailing) { turnButton(forward: true, spread: spread).frame(width: 72, height: 72) }
+        .overlay(alignment: .bottomLeading) {
+            if canTurn(forward: false, spread: spread) {
+                turnButton(forward: false, spread: spread).frame(width: 72, height: 72).accessibilityHidden(true)
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if canTurn(forward: true, spread: spread) {
+                turnButton(forward: true, spread: spread).frame(width: 72, height: 72).accessibilityHidden(true)
+            }
+        }
     }
 
     private func turnButton(forward: Bool, spread: Bool) -> some View {
@@ -106,12 +133,10 @@ struct PassportView: View {
             Color.clear.contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .allowsHitTesting(canTurn(forward: forward, spread: spread))
-        .accessibilityHidden(!canTurn(forward: forward, spread: spread))
         .accessibilityLabel(forward ? "Turn next page" : "Turn previous page")
     }
 
-    private var ownerIntroduction: some View {
+    private func ownerIntroduction(spread: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 Text("THIS PASSPORT BELONGS TO")
@@ -125,23 +150,46 @@ struct PassportView: View {
                 Rectangle()
                     .fill(PassportInk.primary.opacity(0.18))
                     .frame(height: 1)
-                Text("Your event stamps live here. Collect them when you attend, and tap a stamp to see its details.")
+                Text("Collect a stamp when you check in to an event. Tap a stamp to revisit the event and its community.")
                     .font(.system(.body, design: .serif))
                     .foregroundStyle(PassportInk.primary.opacity(0.8))
                     .lineSpacing(6)
                     .fixedSize(horizontal: false, vertical: true)
+                if let firstStampPage = store.placedStamps.map(\.placement.page).min() {
+                    if !spread || firstStampPage > 1 {
+                        passportLink("View stamps", symbol: "arrow.right") { leaf = firstStampPage }
+                    }
+                } else {
+                    passportLink("Browse invites", symbol: "arrow.right", action: onBrowseInvites)
+                }
             }
             .padding(.vertical, 16)
         }
         .scrollIndicators(.hidden)
     }
 
-    private func page(number: Int) -> some View {
+    private func passportLink(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.system(.callout, design: .serif, weight: .semibold))
+                .foregroundStyle(PassportInk.primary)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .background(PassportInk.primary.opacity(0.07), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func page(number: Int, spread: Bool, bottomClearance: CGFloat, trailingInset: CGFloat) -> some View {
         GeometryReader { pageGeometry in
+            // The right-hand page sits underneath the native controls on Duo.
+            let isRightPage = spread && !number.isMultiple(of: 2)
+            let dockClearance = isRightPage ? max(trailingInset, min(56, pageGeometry.size.width * 0.12)) : 0
+            let stampAreaWidth = max(1, pageGeometry.size.width - dockClearance)
             ZStack {
                 PassportPaper(number: number)
                 if number == 0 {
-                    ownerIntroduction
+                    ownerIntroduction(spread: spread)
                         .frame(width: max(0, pageGeometry.size.width - 80), height: pageGeometry.size.height * 0.62)
                         .position(x: pageGeometry.size.width / 2, y: pageGeometry.size.height * 0.43)
                 } else {
@@ -152,16 +200,19 @@ struct PassportView: View {
                             FoilStampSticker(participation: stamp.participation, game: stamp.event.game, eventTitle: stamp.event.title.replacingOccurrences(of: "\n", with: " "), style: stamp.event.stampStyle)
                         }
                         .buttonStyle(.plain)
-                        .frame(width: min(220, min(pageGeometry.size.width * 0.43, pageGeometry.size.height * 0.28)) * placement.scale)
+                        .frame(width: min(220, min(stampAreaWidth * 0.43, pageGeometry.size.height * 0.28)) * placement.scale)
                         .rotationEffect(.degrees(placement.angle))
-                        .position(x: pageGeometry.size.width * placement.x, y: pageGeometry.size.height * placement.y)
+                        .position(x: stampAreaWidth * placement.x, y: pageGeometry.size.height * placement.y)
                         .accessibilityLabel("\(stamp.event.title.replacingOccurrences(of: "\n", with: " ")) stamp. Open event details.")
                     }
                 }
                 Text(String(format: "%02d", number + 1))
                     .font(.system(size: 17, weight: .regular, design: .serif))
-                    .foregroundStyle(PassportInk.primary.opacity(0.55))
-                    .position(x: pageGeometry.size.width / 2, y: pageGeometry.size.height - 38)
+                    .foregroundStyle(PassportInk.primary.opacity(0.78))
+                    .position(
+                        x: stampAreaWidth * (number.isMultiple(of: 2) ? 0.16 : 0.84),
+                        y: pageGeometry.size.height - bottomClearance
+                    )
                     .accessibilityHidden(true)
             }
         }
@@ -231,10 +282,15 @@ private struct PassportStampDetail: View {
             List {
                 Section {
                     FoilStampSticker(participation: participation, game: event.game, eventTitle: event.title.replacingOccurrences(of: "\n", with: " "), style: event.stampStyle)
-                        .frame(maxWidth: 290)
-                        .padding(24)
+                        .frame(maxWidth: 172)
+                        .padding(.vertical, 10)
                         .frame(maxWidth: .infinity)
                         .listRowBackground(Color.clear)
+                }
+                if !isPreview, let community = event.community {
+                    Section("Community") {
+                        CommunityLinkView(community: community)
+                    }
                 }
                 Section("Event") {
                     LabeledContent("Name", value: event.title.replacingOccurrences(of: "\n", with: " "))
@@ -244,20 +300,24 @@ private struct PassportStampDetail: View {
                     LabeledContent("Attendance", value: participation.rawValue)
                 }
                 Section {
-                    Text(isPreview ? "Preview only. This sticker has not been collected." : "Sample event. This stamp was collected using simulated check-in.")
+                    Text(isPreview ? "Preview only. This sticker has not been collected." : "This stamp was collected using simulated check-in.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
             }
+            .listSectionSpacing(.compact)
+            .scrollContentBackground(.hidden)
+            .background(PopinTheme.background)
             .navigationTitle(isPreview ? "Sticker preview" : "Stamp details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItemGroup(placement: .bottomBar) {
-                    Spacer()
-                    Button("Done", systemImage: "checkmark") { dismiss() }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .foregroundStyle(PopinTheme.lilac)
                 }
             }
         }
         .presentationDragIndicator(.visible)
+        .tint(PopinTheme.accent)
     }
 }

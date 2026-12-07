@@ -3,30 +3,32 @@ import SwiftUI
 struct InviteLibraryView: View {
     let store: DemoStore
     let onCreate: () -> Void
+    let onOpenPassport: (PopinEvent) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showDemo = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 6) {
                     Text("Invites")
                         .font(.system(.largeTitle, design: .rounded, weight: .bold))
                         .foregroundStyle(PopinTheme.paper)
                         .accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    Text("Sample events")
-                        .font(.caption)
-                        .foregroundStyle(PopinTheme.secondary)
+                    if store.draftEvent == nil {
+                        Text("Sample events")
+                            .font(.subheadline)
+                            .foregroundStyle(PopinTheme.secondary)
+                    }
                 }
-                if let draft = store.inviteDraft {
-                    Button(action: onCreate) {
+                if let event = store.draftEvent {
+                    VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 14) {
                             Image(systemName: "square.and.pencil")
                                 .font(.title3)
                                 .foregroundStyle(PopinTheme.paper)
                             VStack(alignment: .leading, spacing: 5) {
-                                Text(draft.title)
+                                Text(event.title)
                                     .font(.headline)
                                     .foregroundStyle(PopinTheme.paper)
                                 Text("Your draft · Not published")
@@ -34,20 +36,40 @@ struct InviteLibraryView: View {
                                     .foregroundStyle(PopinTheme.secondary)
                             }
                             Spacer()
-                            Text("Edit").font(.subheadline).foregroundStyle(PopinTheme.paper)
+                            Button(action: onCreate) {
+                                Text("Edit")
+                                    .font(.subheadline)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Edit invite draft")
                         }
-                        .padding(18)
-                        .background(PopinTheme.surface, in: RoundedRectangle(cornerRadius: 18))
+                        NavigationLink(value: event.id) {
+                            Label("Preview as attendee", systemImage: "person.crop.rectangle")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.borderless)
+                    .tint(PopinTheme.lilac)
+                    .padding(18)
+                    .background(PopinTheme.surface, in: RoundedRectangle(cornerRadius: 18))
                 }
-                LazyVGrid(columns: dynamicTypeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 260), spacing: 24, alignment: .top)], alignment: .leading, spacing: 32) {
+                if store.draftEvent != nil {
+                    Text("Sample events")
+                        .font(.headline)
+                        .foregroundStyle(PopinTheme.secondary)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                LazyVGrid(columns: dynamicTypeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 240), spacing: 24, alignment: .top)], alignment: .leading, spacing: 32) {
                     ForEach(store.events) { event in
                         NavigationLink(value: event.id) {
                             inviteCard(event)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("\(event.title.replacingOccurrences(of: "\n", with: " ")), \(event.dateLabel). Open invite.")
+                        .accessibilityLabel(inviteLabel(event))
+                        .accessibilityHint("Opens the event invite")
                     }
                 }
             }
@@ -80,8 +102,10 @@ struct InviteLibraryView: View {
             }
         }
         .navigationDestination(for: String.self) { eventID in
-            if let event = store.events.first(where: { $0.id == eventID }) {
-                EventView(store: store, event: event, showsBackButton: true, onCreate: onCreate)
+            if let event = store.event(withID: eventID) {
+                EventView(store: store, event: event, showsBackButton: true, onCreate: onCreate) {
+                    onOpenPassport(event)
+                }
             }
         }
         .sheet(isPresented: $showDemo) { DemoDetailsView(store: store) }
@@ -90,6 +114,7 @@ struct InviteLibraryView: View {
     private func inviteCard(_ event: PopinEvent) -> some View {
         VStack(alignment: .leading, spacing: 15) {
             InviteArtwork(design: event.design, game: event.game)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
                 Text(event.title.replacingOccurrences(of: "\n", with: " "))
                     .font(.system(.title3, design: .rounded, weight: .bold))
@@ -116,5 +141,16 @@ struct InviteLibraryView: View {
             .padding(.horizontal, 4)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+        .contentShape(Rectangle())
+    }
+
+    private func inviteLabel(_ event: PopinEvent) -> String {
+        var details = [event.title.replacingOccurrences(of: "\n", with: " "), event.dateLabel, event.location]
+        if store.stamp(for: event) != nil {
+            details.append("Stamp collected")
+        } else if store.rsvp(for: event) != nil {
+            details.append("RSVP confirmed")
+        }
+        return details.joined(separator: ", ")
     }
 }

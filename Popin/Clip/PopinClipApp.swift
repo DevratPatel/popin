@@ -7,7 +7,7 @@ struct PopinClipApp: App {
     var body: some Scene {
         WindowGroup {
             NavigationStack {
-                EventView(store: store)
+                EventView(store: store, isAppClip: true)
             }
             .tint(PopinTheme.accent)
             .preferredColorScheme(.dark)

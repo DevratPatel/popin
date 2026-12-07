@@ -4,6 +4,7 @@ enum PopinTheme {
     static let background = Color(red: 16 / 255, green: 14 / 255, blue: 20 / 255)
     static let surface = Color(red: 29 / 255, green: 26 / 255, blue: 35 / 255)
     static let accent = Color(red: 177 / 255, green: 133 / 255, blue: 247 / 255)
+    static let passportAccent = Color(red: 84 / 255, green: 52 / 255, blue: 138 / 255)
     static let lilac = Color(red: 190 / 255, green: 157 / 255, blue: 246 / 255)
     static let paper = Color(red: 246 / 255, green: 241 / 255, blue: 232 / 255)
     static let secondary = Color(red: 173 / 255, green: 167 / 255, blue: 184 / 255)
@@ -32,16 +33,25 @@ struct PopinWordmark: View {
 
 struct PopinButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
+            .multilineTextAlignment(.center)
             .foregroundStyle(PopinTheme.background)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
             .frame(maxWidth: .infinity, minHeight: 54)
             .background(PopinTheme.lilac, in: Capsule())
-            .opacity(configuration.isPressed ? 0.82 : 1)
+            .opacity(opacity(isPressed: configuration.isPressed))
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+
+    private func opacity(isPressed: Bool) -> Double {
+        if !isEnabled { return 0.42 }
+        return isPressed ? 0.82 : 1
     }
 }
 
@@ -96,7 +106,7 @@ struct InviteArtwork: View {
                 .rotationEffect(.degrees(-38))
                 .offset(x: width * 0.43, y: width * 0.3)
             headline(width)
-                .offset(x: 22, y: portrait ? width * 0.35 : width * 0.15)
+                .offset(x: width * 0.063, y: portrait ? width * 0.35 : width * 0.15)
             Image("PopinPin")
                 .resizable().scaledToFit()
                 .frame(width: width * 0.24)
@@ -107,29 +117,32 @@ struct InviteArtwork: View {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, width * 0.055)
                 .padding(.vertical, width * 0.04)
-                .background(PopinTheme.paper, in: RoundedRectangle(cornerRadius: 10))
+                .background(PopinTheme.paper, in: RoundedRectangle(cornerRadius: width * 0.029))
                 .rotationEffect(.degrees(10))
                 .offset(x: width * 0.64, y: width * 0.13)
-            coverFurniture
+            coverFurniture(width: width)
         }
     }
 
     private func social(width: CGFloat) -> some View {
-        VStack(spacing: width * 0.04) {
+        let headlineScale = portrait ? 0.23 : 0.19
+        return VStack(spacing: width * (portrait ? 0.045 : 0.02)) {
             Text("YOUR PEOPLE ARE HERE")
                 .font(.system(size: width * 0.026, weight: .bold, design: .monospaced))
-                .tracking(1.5)
+                .tracking(width * 0.0045)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-            Image("PopinPin").resizable().scaledToFit().frame(height: width * 0.16)
-                .padding(width * 0.04)
+            Image("PopinPin").resizable().scaledToFit()
+                .frame(height: width * (portrait ? 0.20 : 0.15))
+                .padding(width * 0.027)
                 .background(PopinTheme.background, in: Circle())
             // GeometryReader claims exactly the leftover VStack space, so the headline
             // shrinks to fit instead of overflowing past the card's rounded corners.
             GeometryReader { proxy in
                 Text(design.mood.headline)
-                    .font(.system(size: width * (design.mood == .goodCompany ? 0.165 : 0.23), weight: .black, design: .rounded))
+                    .font(.system(size: width * (design.mood == .goodCompany ? headlineScale * 0.72 : headlineScale), weight: .black, design: .rounded))
                     .tracking(-width * 0.012)
+                    .lineSpacing(-width * 0.055)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.35)
@@ -137,16 +150,16 @@ struct InviteArtwork: View {
             }
             Text(game.uppercased())
                 .font(.system(size: width * 0.028, weight: .bold, design: .monospaced))
-                .tracking(2)
+                .tracking(width * 0.006)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
         }
-        .padding(20)
+        .padding(width * (portrait ? 0.069 : 0.045))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func ticket(width: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: width * (portrait ? 0.034 : 0.02)) {
             HStack {
                 Text("ADMIT YOU + YOUR PEOPLE")
                 Spacer()
@@ -154,14 +167,18 @@ struct InviteArtwork: View {
             }
             .font(.system(size: width * 0.027, weight: .bold, design: .monospaced))
             Spacer(minLength: 0)
-            headline(width, scale: 0.24)
+            headline(width, scale: portrait ? 0.24 : 0.195)
             Text(game.uppercased())
-                .font(.system(size: width * 0.03, weight: .bold, design: .monospaced)).tracking(1.5)
+                .font(.system(size: width * 0.03, weight: .bold, design: .monospaced))
+                .tracking(width * 0.0045)
+                .lineLimit(1)
             Spacer(minLength: 0)
             Rectangle().fill(.black.opacity(0.3)).frame(height: 1)
-            HStack(alignment: .bottom) {
-                HStack(spacing: 3) {
-                    ForEach(0..<28) { index in Rectangle().frame(width: index.isMultiple(of: 3) ? 3 : 1, height: width * 0.1) }
+            HStack(alignment: .bottom, spacing: width * 0.023) {
+                HStack(spacing: width * 0.0085) {
+                    ForEach(0..<28) { index in
+                        Rectangle().frame(width: width * (index.isMultiple(of: 3) ? 0.0085 : 0.0028), height: width * 0.08)
+                    }
                 }
                 Spacer()
                 Text("POPIN\nVOL. 01")
@@ -169,11 +186,11 @@ struct InviteArtwork: View {
             }
             .accessibilityHidden(true)
         }
-        .padding(28)
-        .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(.black.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [3, 5])).padding(10))
+        .padding(width * (portrait ? 0.08 : 0.065))
+        .overlay(RoundedRectangle(cornerRadius: width * 0.043).strokeBorder(.black.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [3, 5])).padding(width * 0.029))
     }
 
-    private var coverFurniture: some View {
+    private func coverFurniture(width: CGFloat) -> some View {
         VStack {
             HStack {
                 Text("THE WATCH PARTY")
@@ -186,9 +203,9 @@ struct InviteArtwork: View {
                 Text("VOL. 01 ↗")
             }
         }
-        .font(.system(size: 10, weight: .bold, design: .monospaced))
-        .tracking(1.5)
-        .padding(24)
+        .font(.system(size: width * 0.029, weight: .bold, design: .monospaced))
+        .tracking(width * 0.0045)
+        .padding(width * 0.069)
     }
 }
 
@@ -206,6 +223,7 @@ struct FoilStampSticker: View {
         case .angular: [Color(red: 0.70, green: 0.61, blue: 0.97), Color(red: 0.82, green: 0.94, blue: 0.99), Color(red: 0.95, green: 0.79, blue: 0.94), Color(red: 0.76, green: 0.73, blue: 0.99)]
         case .seal: [Color(red: 0.47, green: 0.79, blue: 0.66), Color(red: 0.91, green: 0.97, blue: 0.76), Color(red: 0.77, green: 0.92, blue: 0.85), Color(red: 0.52, green: 0.77, blue: 0.79)]
         case .ticket: [Color(red: 1, green: 0.69, blue: 0.39), Color(red: 1, green: 0.91, blue: 0.66), Color(red: 0.76, green: 0.88, blue: 0.98), Color(red: 0.95, green: 0.65, blue: 0.48)]
+        case .pennant: [Color(red: 0.98, green: 0.64, blue: 0.76), Color(red: 1, green: 0.87, blue: 0.72), Color(red: 0.82, green: 0.79, blue: 0.98)]
         }
     }
 
@@ -308,6 +326,17 @@ struct FoilStampSticker: View {
                 .frame(width: width * 0.19)
             }
             .padding(width * 0.11)
+        case .pennant:
+            VStack(spacing: width * 0.028) {
+                Image(systemName: "person.2.fill")
+                    .font(.system(size: width * 0.15, weight: .semibold))
+                gameLabel(width: width, scale: 0.09)
+                titleLabel(width: width)
+                Text(edition)
+                    .font(.system(size: width * 0.034, weight: .bold, design: .monospaced))
+            }
+            .padding(.horizontal, width * 0.15)
+            .padding(.bottom, width * 0.12)
         }
     }
 
@@ -373,6 +402,18 @@ private struct StampSilhouette: Shape {
             path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
             path.addLine(to: CGPoint(x: cut, y: rect.maxY))
             path.addLine(to: CGPoint(x: 0, y: rect.maxY - cut))
+            path.closeSubpath()
+            return path
+        case .pennant:
+            let inset = rect.width * 0.08
+            var path = Path()
+            path.move(to: CGPoint(x: inset, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX - inset, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + inset))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY - rect.height * 0.23))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + inset))
             path.closeSubpath()
             return path
         }
