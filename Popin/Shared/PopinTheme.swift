@@ -115,20 +115,34 @@ struct InviteArtwork: View {
     }
 
     private func social(width: CGFloat) -> some View {
-        VStack(spacing: width * 0.06) {
+        VStack(spacing: width * 0.04) {
             Text("YOUR PEOPLE ARE HERE")
-                .font(.system(size: width * 0.028, weight: .bold, design: .monospaced))
+                .font(.system(size: width * 0.026, weight: .bold, design: .monospaced))
                 .tracking(1.5)
-            Spacer(minLength: 0)
-            Image("PopinPin").resizable().scaledToFit().frame(height: width * 0.2)
-                .padding(width * 0.05)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Image("PopinPin").resizable().scaledToFit().frame(height: width * 0.16)
+                .padding(width * 0.04)
                 .background(PopinTheme.background, in: Circle())
-            headline(width, scale: 0.23).multilineTextAlignment(.center)
-            Spacer(minLength: 0)
-            Text(game.uppercased()).font(.system(size: width * 0.03, weight: .bold, design: .monospaced)).tracking(2)
+            // GeometryReader claims exactly the leftover VStack space, so the headline
+            // shrinks to fit instead of overflowing past the card's rounded corners.
+            GeometryReader { proxy in
+                Text(design.mood.headline)
+                    .font(.system(size: width * (design.mood == .goodCompany ? 0.165 : 0.23), weight: .black, design: .rounded))
+                    .tracking(-width * 0.012)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.35)
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+            }
+            Text(game.uppercased())
+                .font(.system(size: width * 0.028, weight: .bold, design: .monospaced))
+                .tracking(2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity)
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func ticket(width: CGFloat) -> some View {
